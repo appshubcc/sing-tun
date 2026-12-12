@@ -30,6 +30,7 @@ type Mipstack struct {
 	handler              Handler
 	logger               logger.Logger
 	stack                *mipstack.Stack
+	udpForwarder         *mipstack.UDPForwarder
 	icmpSlots            chan struct{}
 }
 
@@ -106,7 +107,7 @@ func (s *Mipstack) Start() error {
 	if err != nil {
 		return err
 	}
-	_, err = mipstack.NewUDPForwarder(stack, mipstack.UDPForwarderOptions{}, s.forwardUDP)
+	s.udpForwarder, err = mipstack.NewUDPForwarder(stack, mipstack.UDPForwarderOptions{StatelessHandler: s.forwardUDP}, nil)
 	if err != nil {
 		return err
 	}
@@ -141,12 +142,14 @@ func (s *Mipstack) Close() error {
 
 func (s *Mipstack) readLoop() {
 	device := s.tun
-	switch device.(type) {
-	case WinTun, LinuxTUN, DarwinTUN:
-		// system tun always offloads RX checksums
-		var offload mipstack.RXChecksumOffload
-		offload.SetIPv4Header(true).SetTCP(true).SetUDP(true)
-		s.stack.SetRXChecksumOffload(offload)
+	if s.stack != nil {
+		switch device.(type) {
+		case WinTun, LinuxTUN, DarwinTUN:
+			// system tun always offloads RX checksums
+			var offload mipstack.RXChecksumOffload
+			offload.SetIPv4Header(true).SetTCP(true).SetUDP(true)
+			s.stack.SetRXChecksumOffload(offload)
+		}
 	}
 	if linuxTUN, isLinuxTUN := device.(LinuxTUN); isLinuxTUN && linuxTUN.FrontHeadroom() > 0 {
 		s.batchLoopLinux(linuxTUN, linuxTUN.BatchSize())
@@ -364,6 +367,11 @@ func mipsValidLoopbackPacket(parsed mipstack.IPPacket) bool {
 }
 
 func (s *Mipstack) writeLoop() {
+	_, isDarwin := s.tun.(DarwinTUN)
+	if linux, isLinux := s.tun.(LinuxTUN); !isDarwin && (!isLinux || linux.FrontHeadroom() == 0) {
+		s.consumeLoop()
+		return
+	}
 	outputOffset := 0
 	bufferSize := int(s.mtu)
 	bufferCapacity := bufferSize
@@ -400,6 +408,34 @@ func (s *Mipstack) writeLoop() {
 				return
 			}
 			s.logger.Trace(E.Cause(writeErr, "write packet"))
+		}
+		if err != nil {
+			if !E.IsClosed(err) {
+				s.logger.Error(E.Cause(err, "read stack packet"))
+			}
+			return
+		}
+	}
+}
+
+// consumeLoop writes stack output straight from mipstack's queue storage to
+// devices that take bare IP packets and copy them synchronously in Write.
+func (s *Mipstack) consumeLoop() {
+	var writeErr error
+	write := func(packet []byte) error {
+		if _, err := s.tun.Write(packet); err != nil {
+			if E.IsClosed(err) {
+				writeErr = err
+				return err
+			}
+			s.logger.Trace(E.Cause(err, "write packet"))
+		}
+		return nil
+	}
+	for {
+		_, err := s.stack.Consume(0, write)
+		if writeErr != nil {
+			return
 		}
 		if err != nil {
 			if !E.IsClosed(err) {

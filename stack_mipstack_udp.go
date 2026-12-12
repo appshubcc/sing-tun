@@ -1,6 +1,8 @@
 package tun
 
 import (
+	"net"
+	"net/netip"
 	"os"
 
 	mips "github.com/metacubex/mipstack"
@@ -10,15 +12,9 @@ import (
 	N "github.com/metacubex/sing/common/network"
 )
 
-func (s *Mipstack) forwardUDP(request *mips.UDPForwarderRequest) {
-	flow := request.Flow()
-	buffer := buf.NewSize(len(request.Payload()))
-	_, _ = buffer.Write(request.Payload())
-	responder, err := request.DetachForReplies()
-	if err != nil {
-		buffer.Release()
-		return
-	}
+func (s *Mipstack) forwardUDP(flow mips.ForwarderFlow, payload []byte) {
+	buffer := buf.NewSize(len(payload))
+	_, _ = buffer.Write(payload)
 	s.handler.NewPacket(
 		s.ctx,
 		flow.Source,
@@ -28,13 +24,14 @@ func (s *Mipstack) forwardUDP(request *mips.UDPForwarderRequest) {
 			Destination: M.SocksaddrFromNetIP(flow.Destination),
 		},
 		func(N.PacketConn) N.PacketWriter {
-			return &mipsUDPWriter{responder: responder}
+			return &mipsUDPWriter{forwarder: s.udpForwarder, flow: flow}
 		},
 	)
 }
 
 type mipsUDPWriter struct {
-	responder *mips.UDPForwarderResponder
+	forwarder *mips.UDPForwarder
+	flow      mips.ForwarderFlow
 }
 
 func (w *mipsUDPWriter) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) error {
@@ -42,6 +39,18 @@ func (w *mipsUDPWriter) WritePacket(buffer *buf.Buffer, destination M.Socksaddr)
 	if !destination.IsIP() {
 		return E.Cause(os.ErrInvalid, "invalid destination")
 	}
-	_, err := w.responder.ReplyFrom(buffer.Bytes(), destination.AddrPort())
+	_, err := w.forwarder.ReplyFrom(w.flow, buffer.Bytes(), destination.AddrPort())
 	return err
+}
+
+func (w *mipsUDPWriter) WriteTo(p []byte, addr net.Addr) (int, error) {
+	destination := M.SocksaddrFromNet(addr)
+	if !destination.IsIP() {
+		return 0, E.Cause(os.ErrInvalid, "invalid destination")
+	}
+	return w.forwarder.ReplyFrom(w.flow, p, destination.AddrPort())
+}
+
+func (w *mipsUDPWriter) WriteBackAddrPort(p []byte, source netip.AddrPort) (int, error) {
+	return w.forwarder.ReplyFrom(w.flow, p, source)
 }
