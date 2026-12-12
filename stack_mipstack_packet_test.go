@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/metacubex/sing/common/buf"
+	"github.com/metacubex/sing/common/bufio"
 	M "github.com/metacubex/sing/common/metadata"
 	N "github.com/metacubex/sing/common/network"
 )
@@ -125,5 +127,52 @@ func TestMipsStartFailure(t *testing.T) {
 	}
 	if s.(*Mipstack).stack != nil {
 		t.Fatal("failed startup retained stack")
+	}
+}
+
+func TestMipsUDPReplyWritersAvoidFallback(t *testing.T) {
+	d := newMemoryTun()
+	results := make(chan error, 1)
+	testStack(t, d, &testHandler{udp: func(_ context.Context, _ netip.AddrPort, b *buf.Buffer, m M.Metadata, init func(N.PacketConn) N.PacketWriter) {
+		b.Release()
+		writer, ok := bufio.NewNetPacketWriter(init(nil)).(*mipsUDPWriter)
+		if !ok {
+			results <- errors.New("mipstack UDP writer was wrapped")
+			return
+		}
+		if _, err := writer.WriteTo([]byte("invalid"), nil); err == nil {
+			results <- errors.New("WriteTo accepted a nil address")
+			return
+		}
+		if _, err := writer.WriteTo([]byte("first"), m.Destination.UDPAddr()); err != nil {
+			results <- err
+			return
+		}
+		_, err := writer.WriteBackAddrPort([]byte("second"), netip.MustParseAddrPort("1.1.1.1:5353"))
+		results <- err
+	}}, nil)
+	source := netip.MustParseAddr("198.18.0.1")
+	d.in <- udpPacket(source, netip.MustParseAddr("8.8.8.8"), 53, []byte("query"))
+	select {
+	case err := <-results:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("UDP handler not called")
+	}
+	for _, want := range []struct {
+		source  netip.Addr
+		port    uint16
+		payload string
+	}{
+		{netip.MustParseAddr("8.8.8.8"), 53, "first"},
+		{netip.MustParseAddr("1.1.1.1"), 5353, "second"},
+	} {
+		p := readPacket(t, d)
+		if netip.AddrFrom4([4]byte(p[12:16])) != want.source || netip.AddrFrom4([4]byte(p[16:20])) != source ||
+			binary.BigEndian.Uint16(p[20:]) != want.port || binary.BigEndian.Uint16(p[22:]) != 12345 || string(p[28:]) != want.payload {
+			t.Fatalf("UDP reply = %x", p)
+		}
 	}
 }
