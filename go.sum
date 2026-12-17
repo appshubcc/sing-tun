@@ -1,5 +1,5 @@
-github.com/appshubcc/mipstack v0.0.0-20261212161604-37ad462a1189 h1:K7GYh36ulYHLC7e2sQ5JGsXdTeYFYlXITfXafkYZedQ=
-github.com/appshubcc/mipstack v0.0.0-20261212161604-37ad462a1189/go.mod h1:+bbwALZI0pbi2auSG5A3ptdpV2DZ2eLObziXo+P7oj0=
+github.com/appshubcc/mipstack v0.0.0-20261218025531-8ce5fbc0ca43 h1:T7N2GkBfBSuDOEACcgHfRvi2N3w1Hu1Xv5zvuHoXfGA=
+github.com/appshubcc/mipstack v0.0.0-20261218025531-8ce5fbc0ca43/go.mod h1:+bbwALZI0pbi2auSG5A3ptdpV2DZ2eLObziXo+P7oj0=
 github.com/fsnotify/fsnotify v1.9.0 h1:2Ml+OJNzbYCTzsxtv8vKSFD9PbJjmhYF14k/jKC7S9k=
 github.com/fsnotify/fsnotify v1.9.0/go.mod h1:8jBTzvmWwFyi3Pb8djgCCO5IBqzKJ/Jwo8TRcHyHii0=
 github.com/go-ole/go-ole v1.3.0 h1:Dt6ye7+vXGIKZ7Xtk4s6/xVdGDQynvom7xCFEdWr6uE=

@@ -30,4 +30,4 @@ require (
 	golang.org/x/time v0.10.0 // indirect
 )
 
-replace github.com/metacubex/mipstack => github.com/appshubcc/mipstack v0.0.0-20261212161604-37ad462a1189
+replace github.com/metacubex/mipstack => github.com/appshubcc/mipstack v0.0.0-20261218025531-8ce5fbc0ca43

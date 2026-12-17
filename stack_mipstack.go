@@ -28,6 +28,7 @@ type Mipstack struct {
 	tcpCongestionControl string
 	icmpMapping          *DirectRouteMapping
 	handler              Handler
+	directHandler        directPacketHandler
 	logger               logger.Logger
 	stack                *mipstack.Stack
 	udpForwarder         *mipstack.UDPForwarder
@@ -68,6 +69,7 @@ func NewMipstack(options StackOptions) (Stack, error) {
 		handler:              options.Handler,
 		logger:               options.Logger,
 	}
+	s.directHandler, _ = options.Handler.(directPacketHandler)
 	return s, nil
 }
 
