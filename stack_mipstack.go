@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/metacubex/mipstack"
@@ -13,6 +14,8 @@ import (
 	"github.com/metacubex/sing/common/logger"
 	"golang.org/x/exp/slices"
 )
+
+const mipsUDPWriterCacheSize = 1024
 
 type Mipstack struct {
 	ctx                  context.Context
@@ -28,9 +31,11 @@ type Mipstack struct {
 	tcpCongestionControl string
 	icmpMapping          *DirectRouteMapping
 	handler              Handler
+	directSliceHandler   directSlicePacketHandler
 	logger               logger.Logger
 	stack                *mipstack.Stack
 	udpForwarder         *mipstack.UDPForwarder
+	udpWriterCache       [mipsUDPWriterCacheSize]atomic.Pointer[mipsUDPWriter]
 	icmpSlots            chan struct{}
 }
 
@@ -68,6 +73,7 @@ func NewMipstack(options StackOptions) (Stack, error) {
 		handler:              options.Handler,
 		logger:               options.Logger,
 	}
+	s.directSliceHandler, _ = options.Handler.(directSlicePacketHandler)
 	return s, nil
 }
 
